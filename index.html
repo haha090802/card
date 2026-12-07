@@ -1,0 +1,659 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>카드 데이터 편집기</title>
+<style>
+  :root {
+    --bg: #f6f5f2; --panel: #ffffff; --line: #d9d6cf; --text: #1f1d1a; --muted: #6b665d;
+    --accent: #b45309; --accent-text: #ffffff; --danger: #b91c1c; --ok: #15803d; --sel: #fdf0dc;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --bg: #1a1816; --panel: #24211e; --line: #3a3631; --text: #ece8e1; --muted: #9a948a;
+      --accent: #f59e0b; --accent-text: #1a1816; --danger: #f87171; --ok: #4ade80; --sel: #3a2e1b;
+    }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text); font: 14px/1.5 -apple-system, "Apple SD Gothic Neo", "Malgun Gothic", sans-serif; }
+  header { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; padding: 12px 16px; background: var(--panel); border-bottom: 1px solid var(--line); position: sticky; top: 0; z-index: 2; }
+  header h1 { font-size: 16px; margin: 0 8px 0 0; }
+  #status { color: var(--muted); font-size: 13px; flex: 1 1 200px; }
+  #status.error { color: var(--danger); } #status.ok { color: var(--ok); }
+  button { font: inherit; padding: 6px 12px; border: 1px solid var(--line); border-radius: 6px; background: var(--panel); color: var(--text); cursor: pointer; }
+  button:hover:not(:disabled) { border-color: var(--accent); }
+  button:disabled { opacity: .45; cursor: default; }
+  button.primary { background: var(--accent); color: var(--accent-text); border-color: var(--accent); font-weight: 600; }
+  button.danger { color: var(--danger); }
+  #tabs { display: flex; gap: 4px; }
+  #tabs button.sel { background: var(--sel); border-color: var(--accent); font-weight: 600; }
+  main { max-width: 1180px; margin: 0 auto; padding: 16px; }
+  [hidden] { display: none !important; }
+  .panel { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; }
+  label { display: block; font-size: 12px; color: var(--muted); margin: 10px 0 3px; }
+  input, select, textarea { width: 100%; font: inherit; padding: 6px 8px; border: 1px solid var(--line); border-radius: 6px; background: var(--bg); color: var(--text); }
+  input:disabled { opacity: .6; }
+  textarea { min-height: 76px; resize: vertical; }
+  .warn { color: var(--danger); font-size: 12px; margin-top: 4px; }
+  .note { color: var(--muted); font-size: 12px; margin-top: 4px; }
+  .empty { color: var(--muted); padding: 24px 12px; text-align: center; }
+  .thumb { flex: none; border: 1px solid var(--line); border-radius: 8px; background: var(--bg) center / contain no-repeat; display: flex; align-items: center; justify-content: center; text-align: center; font-size: 10px; color: var(--muted); overflow: hidden; }
+
+  /* 카드 화면 */
+  #cardsView { display: grid; grid-template-columns: 300px 1fr; gap: 16px; align-items: start; }
+  #side { display: flex; flex-direction: column; gap: 8px; position: sticky; top: 70px; max-height: calc(100vh - 86px); }
+  #list { overflow: auto; min-height: 0; }
+  #list button { display: flex; gap: 10px; align-items: center; width: 100%; text-align: left; border: 0; border-bottom: 1px solid var(--line); border-radius: 0; padding: 8px 10px; background: transparent; }
+  #list button:last-child { border-bottom: 0; }
+  #list button.sel { background: var(--sel); }
+  #list .thumb { width: 52px; height: 52px; }
+  #list b { display: block; font-weight: 600; line-height: 1.35; }
+  #list small { color: var(--muted); }
+  #detail { padding: 16px; display: grid; grid-template-columns: 1fr 240px; gap: 20px; align-items: start; }
+  #detail > .empty { grid-column: 1 / -1; }
+  #preview { position: sticky; top: 76px; text-align: center; }
+  #preview .thumb { width: 100%; aspect-ratio: 1; font-size: 12px; }
+  #preview h3 { font-size: 15px; margin: 10px 0 4px; }
+  #preview p { margin: 0; font-size: 13px; white-space: pre-wrap; text-align: left; }
+  #preview .note, #preview .warn { text-align: left; margin-top: 10px; }
+  .chips { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 4px; }
+  .chip { border: 1px solid var(--line); border-radius: 999px; padding: 1px 8px; font-size: 11px; color: var(--text); }
+  .row { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 12px; }
+  .langs { display: grid; grid-template-columns: 1fr 1fr; gap: 0 12px; }
+  .langs h2 { font-size: 13px; margin: 18px 0 0; padding-top: 10px; border-top: 1px solid var(--line); }
+  .actions { display: flex; gap: 8px; margin-top: 16px; }
+
+  /* 스테이지 화면 */
+  .chapter { margin: 0 0 24px; }
+  .chapter > h2 { font-size: 15px; margin: 0 0 8px; }
+  .stage { display: grid; grid-template-columns: 200px repeat(3, 1fr); gap: 12px; align-items: center; padding: 10px 12px; margin-bottom: 8px; }
+  .stage > div:first-child b { display: block; }
+  .slot { display: flex; gap: 8px; align-items: center; min-width: 0; padding: 4px; border: 1px solid transparent; border-radius: 8px; }
+  .slot.changed { border-color: var(--accent); background: var(--sel); }
+  .slot .thumb { width: 64px; height: 64px; cursor: pointer; }
+  .slot > div:last-child { flex: 1; min-width: 0; }
+  details > summary { cursor: pointer; color: var(--muted); margin-bottom: 8px; }
+
+  #help { max-width: 1180px; margin: 0 auto; padding: 0 16px 24px; color: var(--muted); font-size: 12px; }
+  @media (max-width: 1000px) { #detail { grid-template-columns: 1fr; } #preview { position: static; order: -1; max-width: 260px; margin: 0 auto; } }
+  @media (max-width: 1000px) { .stage { grid-template-columns: repeat(3, minmax(0, 1fr)); } .stage > div:first-child { grid-column: 1 / -1; } .stage .slot { flex-direction: column; } .stage .slot > div:last-child { width: 100%; } }
+  @media (max-width: 760px) {
+    #cardsView { grid-template-columns: 1fr; }
+    #side { position: static; max-height: none; } #list { max-height: 300px; }
+    .stage { grid-template-columns: 1fr; } .stage .slot { flex-direction: row; }
+    .langs, .row { grid-template-columns: 1fr; }
+  }
+</style>
+</head>
+<body>
+<header>
+  <h1>카드 데이터 편집기</h1>
+  <button id="openBtn" class="primary">프로젝트 폴더 열기</button>
+  <nav id="tabs"><button id="cardsTab" class="sel">카드</button><button id="stagesTab">스테이지별 카드</button></nav>
+  <button id="addBtn" disabled>새 카드</button>
+  <button id="saveBtn" disabled>저장</button>
+  <span id="status">Unity 프로젝트 폴더(Assets 폴더가 들어 있는 폴더)를 선택하세요.</span>
+</header>
+<main>
+  <div id="cardsView">
+    <div id="side">
+      <select id="stageFilter" aria-label="스테이지로 거르기" disabled></select>
+      <input id="search" type="search" placeholder="이름·ID·효과 검색" aria-label="카드 검색" disabled>
+      <nav id="list" class="panel" aria-label="카드 목록"></nav>
+    </div>
+    <section id="detail" class="panel"><div class="empty">프로젝트 폴더를 열면 카드가 표시됩니다.</div></section>
+  </div>
+  <div id="stagesView" hidden></div>
+</main>
+<div id="help">
+  Chrome·Edge에서만 동작합니다. 이 편집기는 <code>Assets/Resources/CardData.json</code>, <code>Assets/Editor/CardData/CardTexts.csv</code>, <code>Assets/Resources/JumpMapStageData.json</code>을 직접 저장합니다.
+  저장 후 Unity 창을 다시 클릭하면(또는 Assets → Refresh) 반영됩니다. 카드 그림은 <code>Assets/Resources/UI/Cards</code>의 파일을 그대로 보여 줍니다. (⌘S / Ctrl+S 저장)
+</div>
+
+<script>
+'use strict';
+
+const JsonPath = 'Assets/Resources/CardData.json';
+const CsvPath = 'Assets/Editor/CardData/CardTexts.csv';
+const StagePath = 'Assets/Resources/JumpMapStageData.json';
+const EnumPath = 'Assets/0_Common/1_LocalBundles/Scripts/JumpMapCardSystem/CardData.cs';
+const ChapterPath = 'Assets/0_Common/1_LocalBundles/Scripts/JumpMapCardSystem/HChapterContext.cs';
+const IconDir = 'Assets/Resources/UI/Cards';
+const Locales = [['ko-KR', '한국어'], ['en', 'English'], ['ja', '日本語'], ['zh-Hans', '简体中文']];
+const ForestOffset = 200;
+const Chapters = [{ isForest: false, title: '마왕의 성탑', short: '성탑' }, { isForest: true, title: '신비의 고대숲', short: '고대숲' }];
+
+// 아이콘 파일이 ID와 이름이 다를 때 런타임(CardData.LoadCardIcon)이 쓰는 키워드 매핑. 순서까지 같아야 한다
+const IconKeywords = [
+  ['jump', ['튕겨', '점프', '슬라임']], ['slowdown', ['감속', '거미', '끈적']], ['scale', ['거대', '골렘', '확대']],
+  ['rotate', ['회전', '톱니']], ['conveyor', ['돌진', '컨베이어', '가속']], ['float', ['부유', '유령', '떠올']],
+  ['teleport', ['도약', '순간이동', '텔레포트', '그림자']], ['superbounce', ['대도약', '슈퍼바운스', '킹슬라임']],
+  ['catapult', ['투석', '카타펄트', '내던지', '오우거']], ['magnet', ['인력', '자석', '블랙홀', '마그넷']],
+  ['bridge', ['징검다리', '브릿지', '다리', '정령']], ['updraft', ['기류', '돌개바람', '상승', '하피']],
+  ['safetynet', ['안전', '세이프티', '그물', '구원']], ['vineladder', ['덩굴사다리', '덩굴 사다리', 'vineladder']],
+  ['ambershield', ['호박', '수호막', 'ambershield']], ['vinezip', ['덩굴', '매달', '짚라인', 'vinezip']],
+  ['sporefloat', ['포자', '활공', 'sporefloat']], ['purifywind', ['순풍', '정화', 'purifywind']],
+];
+
+const state = {
+  fs: null, cards: [], effects: [], stages: [], stagesPerChapter: 5,
+  selected: -1, view: 'cards', isCardsDirty: false, query: '', stageFilter: '', icons: new Map(),
+};
+const $ = id => document.getElementById(id);
+function el(tag, props, ...children) {
+  const node = Object.assign(document.createElement(tag), props || {});
+  node.append(...children.filter(c => c !== null && c !== undefined));
+  return node;
+}
+
+// ---------- 파일 접근 (폴더 핸들 기반. 테스트에서는 같은 모양의 메모리 fs를 넣는다) ----------
+function makeDirFs(rootHandle) {
+  async function dirOf(path, create) {
+    const parts = path.split('/');
+    let dir = rootHandle;
+    for (const name of parts.slice(0, -1)) dir = await dir.getDirectoryHandle(name, { create });
+    return [dir, parts[parts.length - 1]];
+  }
+  return {
+    async readText(path) {
+      try { const [dir, name] = await dirOf(path, false); return await (await (await dir.getFileHandle(name)).getFile()).text(); }
+      catch (e) { if (e.name === 'NotFoundError') return null; throw e; }
+    },
+    async readBlob(path) {
+      try { const [dir, name] = await dirOf(path, false); return await (await dir.getFileHandle(name)).getFile(); }
+      catch (e) { if (e.name === 'NotFoundError') return null; throw e; }
+    },
+    async writeText(path, text) {
+      const [dir, name] = await dirOf(path, true);
+      const writable = await (await dir.getFileHandle(name, { create: true })).createWritable();
+      await writable.write(text);
+      await writable.close();
+    },
+  };
+}
+
+// ---------- CSV (Unity 툴과 같은 형식: Key,ko-KR,en,ja,zh-Hans / RFC 4180) ----------
+function parseCsv(text) {
+  const rows = []; let row = [], field = '', isQuoted = false;
+  if (text.charCodeAt(0) === 0xFEFF) text = text.slice(1);
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i];
+    if (isQuoted) {
+      if (c === '"' && text[i + 1] === '"') { field += '"'; i++; }
+      else if (c === '"') isQuoted = false;
+      else field += c;
+    } else if (c === '"') isQuoted = true;
+    else if (c === ',') { row.push(field); field = ''; }
+    else if (c === '\n' || c === '\r') {
+      if (c === '\r' && text[i + 1] === '\n') i++;
+      row.push(field); field = ''; rows.push(row); row = [];
+    } else field += c;
+  }
+  if (field !== '' || row.length) { row.push(field); rows.push(row); }
+  return rows;
+}
+const quoteCsv = v => /[",\r\n]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v;
+
+function buildCsv(cards) {
+  let out = 'Key' + Locales.map(l => ',' + l[0]).join('') + '\n';
+  for (const c of cards) {
+    out += `card_${c.cardId}_name,` + c.names.map(quoteCsv).join(',') + '\n';
+    out += `card_${c.cardId}_desc,` + c.descriptions.map(quoteCsv).join(',') + '\n';
+  }
+  return out;
+}
+
+// ---------- 불러오기 ----------
+// E_CardEffect 값은 CardData.cs에서 읽어 와서 코드와 항상 일치시킨다
+function parseEffects(source) {
+  const body = /enum\s+E_CardEffect\s*\{([\s\S]*?)\n\}/.exec(source);
+  if (!body) return [];
+  const effects = [];
+  for (const line of body[1].split('\n')) {
+    const m = /^\s*([A-Za-z0-9_]+)\s*,?\s*(?:\/\/(.*))?$/.exec(line);
+    if (m) effects.push({ name: m[1], isUnused: /미사용/.test(m[2] || '') });
+  }
+  return effects;
+}
+
+async function loadProject(fs) {
+  const jsonText = await fs.readText(JsonPath);
+  if (jsonText === null) throw new Error(`${JsonPath}를 찾을 수 없습니다. Unity 프로젝트 루트 폴더를 선택했는지 확인하세요.`);
+
+  const list = JSON.parse(jsonText);
+  const enumSource = await fs.readText(EnumPath);
+  const csvText = await fs.readText(CsvPath);
+  const stageText = await fs.readText(StagePath);
+  const chapterSource = await fs.readText(ChapterPath);
+  const textByKey = {};
+  if (csvText) {
+    const rows = parseCsv(csvText), header = rows[0] || [];
+    const columns = Locales.map(l => header.indexOf(l[0]));
+    for (const row of rows.slice(1)) if (row[0]) textByKey[row[0]] = columns.map(c => (c >= 0 ? row[c] || '' : ''));
+  }
+  const stages = stageText === null ? [] : (JSON.parse(stageText.replace(/^﻿/, '')).stages || []);
+
+  clearIcons();
+  state.fs = fs;
+  state.effects = enumSource ? parseEffects(enumSource) : [];
+  state.stagesPerChapter = Number(/StagesPerChapter\s*=\s*(\d+)/.exec(chapterSource || '')?.[1] || 5);
+  state.cards = (list.cards || []).map(item => {
+    const names = textByKey[`card_${item.cardId}_name`] || ['', '', '', ''];
+    const descriptions = textByKey[`card_${item.cardId}_desc`] || ['', '', '', ''];
+    // CSV에 한국어가 없으면 JSON의 기본 문자열(런타임 fallback)을 보여 준다
+    if (!names[0]) names[0] = item.cardName || '';
+    if (!descriptions[0]) descriptions[0] = item.description || '';
+    return { raw: item, isNew: false, cardId: item.cardId, effectType: item.effectType, maxUses: item.maxUses, cooldown: item.cooldown, names: [...names], descriptions: [...descriptions] };
+  });
+  state.stages = stages.map(s => {
+    const passives = [s.passive1, s.passive2, s.passive3];
+    const isForest = s.stageNumber > ForestOffset && s.stageNumber < ForestOffset + 100;
+    const local = isForest ? s.stageNumber - ForestOffset : s.stageNumber;
+    return { number: s.stageNumber, name: s.stageName, isForest, local, isPlayable: local <= state.stagesPerChapter, passives, saved: [...passives] };
+  });
+  state.selected = state.cards.length ? 0 : -1;
+  state.isCardsDirty = false;
+  state.query = ''; $('search').value = '';
+  state.stageFilter = '';
+  setStatus(`카드 ${state.cards.length}장, 스테이지 ${state.stages.length}개를 불러왔습니다.`
+    + (csvText ? '' : ' (번역 CSV가 없어 한국어만 표시됩니다. Unity 툴에서 한 번 저장하면 생성됩니다.)')
+    + (stageText === null ? ` (${StagePath}가 없어 스테이지 설정은 사용할 수 없습니다.)` : ''));
+  render();
+}
+
+// ---------- 스테이지와 카드의 관계 ----------
+const isSameEffect = (a, b) => String(a).toLowerCase() === String(b).toLowerCase();
+// 런타임(CardData.CreateCard)은 해당 효과를 가진 "첫 번째" 카드를 지급한다
+const cardForEffect = effect => state.cards.find(c => isSameEffect(c.effectType, effect)) || null;
+const stageLabel = s => `${Chapters[Number(s.isForest)].short} ${s.local}층`;
+const stagesUsing = card => cardForEffect(card.effectType) === card ? state.stages.filter(s => s.passives.some(p => isSameEffect(p, card.effectType))) : [];
+
+function changedSlots() {
+  const changes = [];
+  for (const s of state.stages) s.passives.forEach((value, slot) => { if (value !== s.saved[slot]) changes.push({ stageNumber: s.number, slot, value }); });
+  return changes;
+}
+const isDirty = () => state.isCardsDirty || changedSlots().length > 0;
+
+function stageWarnings() {
+  return state.stages.filter(s => s.isPlayable && s.passives.some(p => !cardForEffect(p))).map(stageLabel);
+}
+
+function setStageCard(stageNumber, slot, effect) {
+  const stage = state.stages.find(s => s.number === stageNumber);
+  stage.passives[slot] = effect;
+  updateButtons();
+}
+
+// ---------- 검증 / 저장 (Unity 툴과 같은 규칙) ----------
+function validate() {
+  const seen = new Set();
+  for (const [i, c] of state.cards.entries()) {
+    const label = `${i + 1}번째 카드`;
+    if (!c.cardId) return `${label}: 카드 ID가 비어 있습니다.`;
+    if (!/^[A-Za-z0-9_]+$/.test(c.cardId)) return `${label}(${c.cardId}): ID는 영문·숫자·밑줄만 쓸 수 있습니다. (번역 키에 사용)`;
+    if (seen.has(c.cardId)) return `카드 ID '${c.cardId}'가 중복되었습니다.`;
+    seen.add(c.cardId);
+    if (!Number.isInteger(c.maxUses) || c.maxUses < 1) return `'${c.cardId}': 최대 사용 횟수는 1 이상의 정수여야 합니다.`;
+    if (!(c.cooldown > 0)) return `'${c.cardId}': 쿨다운은 0보다 커야 합니다. (0 이하는 런타임에서 0.5로 대체됨)`;
+    if (!c.names[0].trim()) return `'${c.cardId}': 한국어 이름은 필수입니다.`;
+    if (state.effects.length && !state.effects.some(e => e.name === c.effectType)) return `'${c.cardId}': 알 수 없는 효과 '${c.effectType}'`;
+  }
+  return null;
+}
+
+function buildJson() {
+  const cards = state.cards.map(c => ({ ...c.raw, cardId: c.cardId, cardName: c.names[0], description: c.descriptions[0], effectType: c.effectType, maxUses: c.maxUses, cooldown: c.cooldown }));
+  return JSON.stringify({ cards }, null, 2) + '\n';
+}
+
+// 스테이지 파일은 다시 직렬화하지 않고 패시브 값만 바꿔 쓴다 (서식·다른 항목 보존)
+function buildStageJson(text, changes) {
+  const list = JSON.parse(text.replace(/^﻿/, '')).stages;
+  const columns = [0, 1, 2].map(slot => list.map(s => s['passive' + (slot + 1)]));
+  for (const change of changes) {
+    const index = list.findIndex(s => s.stageNumber === change.stageNumber);
+    if (index < 0) throw new Error(`스테이지 ${change.stageNumber}가 파일에 없습니다. 폴더를 다시 열어 주세요.`);
+    columns[change.slot][index] = change.value;
+  }
+  columns.forEach((column, slot) => {
+    let count = 0;
+    text = text.replace(new RegExp(`("passive${slot + 1}"\\s*:\\s*")[^"]*(")`, 'g'), (match, head, tail) => head + column[count++] + tail);
+    if (count !== list.length) throw new Error(`${StagePath}의 형식을 해석할 수 없어 저장하지 않았습니다.`);
+  });
+  return text;
+}
+
+async function save() {
+  const changes = changedSlots();
+  if (!state.isCardsDirty && !changes.length) return;
+  if (state.isCardsDirty) {
+    const error = validate();
+    if (error) { setStatus(error, 'error'); return; }
+  }
+  try {
+    // 저장 직전에 다시 읽어, 그 사이 Unity에서 바꾼 스폰 위치 같은 값을 덮어쓰지 않는다
+    let stageText = null;
+    if (changes.length) {
+      const current = await state.fs.readText(StagePath);
+      if (current === null) throw new Error(`${StagePath}를 찾을 수 없습니다.`);
+      stageText = buildStageJson(current, changes);
+    }
+    if (state.isCardsDirty) {
+      await state.fs.writeText(JsonPath, buildJson());
+      await state.fs.writeText(CsvPath, buildCsv(state.cards));
+    }
+    if (stageText !== null) await state.fs.writeText(StagePath, stageText);
+  } catch (e) { setStatus('저장 실패: ' + e.message, 'error'); return; }
+  for (const c of state.cards) c.isNew = false;
+  for (const s of state.stages) s.saved = [...s.passives];
+  state.isCardsDirty = false;
+  const missing = stageWarnings();
+  if (missing.length) setStatus(`저장했습니다. 단, ${missing.join(', ')}에 카드가 없는 효과가 있어 게임에서는 점프 카드가 대신 지급됩니다.`, 'error');
+  else setStatus('저장했습니다. Unity 창을 클릭하면 자동으로 반영됩니다.', 'ok');
+  render();
+}
+
+// ---------- 아이콘 ----------
+function iconCandidates(card) {
+  const paths = [];
+  const id = card.cardId;
+  if (id) paths.push(`${IconDir}/card_art_${id.toLowerCase().replace(/[ _]/g, '')}.png`, `${IconDir}/${id}.png`);
+  for (const key of [id, card.names[0]]) {
+    const hit = key && IconKeywords.find(([, words]) => words.some(w => key.includes(w)));
+    if (hit) paths.push(`${IconDir}/card_art_${hit[0]}.png`);
+  }
+  return paths;
+}
+
+async function findIcon(card) {
+  for (const path of iconCandidates(card)) {
+    if (!state.icons.has(path)) state.icons.set(path, state.fs.readBlob(path).then(blob => blob ? URL.createObjectURL(blob) : null).catch(() => null));
+    const url = await state.icons.get(path);
+    if (url) return { url, path };
+  }
+  return null;
+}
+
+function clearIcons() {
+  const old = [...state.icons.values()];
+  state.icons.clear();
+  // 새 그림이 칠해진 뒤에 옛 URL을 해제한다
+  setTimeout(() => old.forEach(p => p.then(url => url && URL.revokeObjectURL(url))), 2000);
+}
+
+function paintThumb(node) {
+  const card = node.card;
+  if (!card || !state.fs) { node.style.backgroundImage = ''; node.textContent = '카드 없음'; return; }
+  findIcon(card).then(icon => {
+    if (node.card !== card) return;
+    node.style.backgroundImage = icon ? `url(${icon.url})` : '';
+    node.textContent = icon ? '' : '그림 없음';
+    node.title = icon ? icon.path : '';
+    node.onpainted?.(icon);
+  });
+}
+
+function thumb(card) {
+  const node = el('div', { className: 'thumb' });
+  node.card = card;
+  paintThumb(node);
+  return node;
+}
+
+// ---------- 화면 ----------
+function setStatus(message, kind) { const node = $('status'); node.textContent = message; node.className = kind || ''; }
+function updateButtons() {
+  $('addBtn').disabled = !state.fs;
+  $('saveBtn').disabled = !state.fs || !isDirty();
+}
+function markCardsDirty() { state.isCardsDirty = true; updateButtons(); }
+
+function showView(view) {
+  state.view = view;
+  render();
+}
+
+function render() {
+  const isCards = state.view === 'cards';
+  $('cardsTab').className = isCards ? 'sel' : '';
+  $('stagesTab').className = isCards ? '' : 'sel';
+  $('cardsView').hidden = !isCards;
+  $('stagesView').hidden = isCards;
+  $('addBtn').hidden = !isCards;
+  updateButtons();
+  if (isCards) { renderFilter(); renderList(); renderDetail(); }
+  else renderStages();
+}
+
+function renderFilter() {
+  const select = $('stageFilter');
+  select.disabled = $('search').disabled = !state.fs;
+  select.textContent = '';
+  select.append(el('option', { value: '', textContent: '전체 카드' }));
+  Chapters.forEach(chapter => {
+    const stages = state.stages.filter(s => s.isForest === chapter.isForest && s.isPlayable);
+    if (!stages.length) return;
+    const group = el('optgroup', { label: chapter.title });
+    for (const s of stages) group.append(el('option', { value: String(s.number), textContent: `${chapter.short} ${s.name}` }));
+    select.append(group);
+  });
+  if (state.stages.length) select.append(el('option', { value: 'unused', textContent: '게임 스테이지에서 안 쓰는 카드' }));
+  select.value = state.stageFilter;
+}
+
+function visibleCards() {
+  let cards = state.cards;
+  if (state.stageFilter === 'unused') cards = cards.filter(c => !stagesUsing(c).some(s => s.isPlayable));
+  else if (state.stageFilter) {
+    const stage = state.stages.find(s => String(s.number) === state.stageFilter);
+    if (stage) cards = [...new Set(stage.passives.map(cardForEffect).filter(Boolean))];
+  }
+  const query = state.query.trim().toLowerCase();
+  if (query) cards = cards.filter(c => [c.cardId, c.effectType, ...c.names].some(v => String(v).toLowerCase().includes(query)));
+  return cards;
+}
+
+function renderList() {
+  const list = $('list');
+  const scroll = list.scrollTop;
+  list.textContent = '';
+  const cards = visibleCards();
+  for (const c of cards) {
+    const index = state.cards.indexOf(c);
+    const used = stagesUsing(c).filter(s => s.isPlayable);
+    const chapters = Chapters.filter(ch => used.some(s => s.isForest === ch.isForest)).map(ch => ch.short);
+    const text = el('div', null,
+      el('b', { textContent: c.names[0] || '(이름 없음)' }),
+      el('small', { textContent: `${c.cardId || '(ID 없음)'}${chapters.length ? ' · ' + chapters.join('·') : ''}` }));
+    list.append(el('button', { className: index === state.selected ? 'sel' : '', onclick: () => { state.selected = index; renderList(); renderDetail(); } }, thumb(c), text));
+  }
+  if (!cards.length && state.fs) list.append(el('div', { className: 'empty', textContent: '조건에 맞는 카드가 없습니다.' }));
+  list.scrollTop = scroll;
+}
+
+function field(labelText, input) { return el('div', null, el('label', { textContent: labelText }), input); }
+function textInput(value, onInput, type) {
+  const input = el('input', { type: type || 'text' });
+  input.value = value;
+  input.oninput = () => { onInput(input.value); markCardsDirty(); };
+  return input;
+}
+
+function renderPreview(c) {
+  const preview = $('preview'); if (!preview) return;
+  preview.textContent = '';
+  const source = el('div', { className: 'note' });
+  const art = el('div', { className: 'thumb' });
+  art.card = c;
+  art.onpainted = icon => {
+    const own = iconCandidates(c).slice(0, 2);
+    if (!icon) source.textContent = `${IconDir}/card_art_${c.cardId.toLowerCase().replace(/[ _]/g, '') || '카드ID'}.png 파일을 넣으면 그림이 표시됩니다.`;
+    else source.textContent = `그림 파일: ${icon.path.split('/').pop()}` + (own.includes(icon.path) ? '' : ' (전용 그림이 없어 키워드가 같은 그림을 사용)');
+  };
+  preview.append(art, el('h3', { textContent: c.names[0] || '(이름 없음)' }), el('p', { textContent: c.descriptions[0] }), source);
+  paintThumb(art);
+
+  const first = cardForEffect(c.effectType);
+  if (first && first !== c) {
+    preview.append(el('div', { className: 'warn', textContent: `같은 효과(${c.effectType})의 '${first.names[0] || first.cardId}' 카드가 앞에 있어, 스테이지에는 그 카드가 지급됩니다.` }));
+    return;
+  }
+  const used = stagesUsing(c);
+  const playable = used.filter(s => s.isPlayable);
+  const chips = el('div', { className: 'chips' }, ...playable.map(s => el('span', { className: 'chip', textContent: stageLabel(s), title: s.name })));
+  const hidden = used.length - playable.length;
+  preview.append(el('div', { className: 'note' },
+    playable.length ? '지급되는 스테이지' : '지급되는 게임 스테이지가 없습니다.', chips,
+    hidden ? el('div', { textContent: `(선택할 수 없는 ${state.stagesPerChapter + 1}층 이상 데이터 ${hidden}곳 별도)` }) : null));
+}
+
+function renderDetail() {
+  const detail = $('detail'); detail.textContent = '';
+  const c = state.cards[state.selected];
+  if (!c) { detail.append(el('div', { className: 'empty', textContent: state.fs ? '왼쪽에서 카드를 고르거나 "새 카드"를 눌러 주세요.' : '프로젝트 폴더를 열면 카드가 표시됩니다.' })); return; }
+
+  const form = el('div');
+  const refresh = () => { renderList(); renderPreview(c); };
+
+  const idInput = textInput(c.cardId, v => { c.cardId = v.trim(); refresh(); });
+  idInput.disabled = !c.isNew;
+  form.append(field('카드 ID (새 카드일 때만 수정 가능 — 번역 키·그림 파일 이름에 사용)', idInput));
+
+  const select = el('select');
+  const effects = state.effects.length ? state.effects : [{ name: c.effectType, isUnused: false }];
+  for (const e of effects) select.append(el('option', { value: e.name, textContent: e.name + (e.isUnused ? ' (미사용)' : '') }));
+  select.value = c.effectType;
+  select.onchange = () => { c.effectType = select.value; markCardsDirty(); renderList(); renderDetail(); };
+  form.append(field('효과', select));
+  if (effects.find(e => e.name === c.effectType)?.isUnused) form.append(el('div', { className: 'warn', textContent: '미사용 효과입니다. 카드로 부여해도 동작하지 않습니다.' }));
+
+  form.append(el('div', { className: 'row' },
+    field('스테이지당 최대 사용', textInput(c.maxUses, v => { c.maxUses = Number(v); }, 'number')),
+    field('쿨다운(초)', textInput(c.cooldown, v => { c.cooldown = Number(v); }, 'number'))));
+
+  const langs = el('div', { className: 'langs' });
+  Locales.forEach(([code, label], i) => {
+    const area = el('textarea');
+    area.value = c.descriptions[i];
+    area.oninput = () => { c.descriptions[i] = area.value; markCardsDirty(); if (i === 0) renderPreview(c); };
+    langs.append(el('div', null,
+      el('h2', { textContent: `${label} (${code})` }),
+      field('이름', textInput(c.names[i], v => { c.names[i] = v; if (i === 0) refresh(); })),
+      field('설명', area)));
+  });
+  form.append(langs, el('div', { className: 'actions' },
+    el('button', { textContent: '이 카드 복제', onclick: () => duplicateCard(c) }),
+    el('button', { textContent: '이 카드 삭제', className: 'danger', onclick: () => deleteCard(c) })));
+
+  detail.append(form, el('aside', { id: 'preview' }));
+  renderPreview(c);
+}
+
+function insertCard(card) {
+  state.cards.push(card);
+  state.selected = state.cards.length - 1;
+  state.stageFilter = ''; state.query = ''; $('search').value = '';
+  state.view = 'cards';
+  markCardsDirty(); render();
+  $('list').scrollTop = $('list').scrollHeight;
+}
+function duplicateCard(c) {
+  let id = c.cardId + '_copy';
+  for (let n = 2; state.cards.some(x => x.cardId === id); n++) id = `${c.cardId}_copy${n}`;
+  insertCard({ ...c, raw: { ...c.raw }, isNew: true, cardId: id, names: [...c.names], descriptions: [...c.descriptions] });
+}
+function deleteCard(c) {
+  const isOnly = !state.cards.some(x => x !== c && isSameEffect(x.effectType, c.effectType));
+  const used = isOnly ? stagesUsing(c).filter(s => s.isPlayable) : [];
+  const warning = used.length ? `\n\n이 효과의 유일한 카드이고 ${used.map(stageLabel).join(', ')}에 지급됩니다. 삭제하면 그 자리에는 점프 카드가 대신 지급됩니다.` : '';
+  if (!confirm(`'${c.names[0] || c.cardId || '이 카드'}'를 삭제할까요?\n저장하면 번역 키도 함께 정리됩니다.${warning}`)) return;
+  state.cards.splice(state.cards.indexOf(c), 1);
+  state.selected = Math.min(state.selected, state.cards.length - 1);
+  markCardsDirty(); render();
+}
+
+function stageRow(stage) {
+  const row = el('div', { className: 'stage panel' }, el('div', null, el('b', { textContent: stage.name }), el('span', { className: 'note', textContent: `번호 ${stage.number}` })));
+  stage.passives.forEach((effect, slot) => {
+    const card = cardForEffect(effect);
+    const select = el('select', { ariaLabel: `${stage.name} 카드 ${slot + 1}` });
+    const seen = new Set();
+    for (const c of state.cards) {
+      const key = String(c.effectType).toLowerCase();
+      if (seen.has(key) || state.effects.find(e => e.name === c.effectType)?.isUnused) continue;
+      seen.add(key);
+      select.append(el('option', { value: c.effectType, textContent: `${c.names[0] || c.cardId} · ${c.effectType}` }));
+    }
+    if (!card || !seen.has(String(effect).toLowerCase())) select.append(el('option', { value: effect, textContent: card ? `${card.names[0]} · ${effect} (미사용)` : `⚠ ${effect} — 카드 없음` }));
+    select.value = card ? card.effectType : effect;
+    select.onchange = () => { setStageCard(stage.number, slot, select.value); renderStages(); };
+
+    const art = thumb(card);
+    if (card) art.onclick = () => { state.selected = state.cards.indexOf(card); state.stageFilter = ''; state.query = ''; $('search').value = ''; showView('cards'); };
+    const body = el('div', null, select);
+    if (!card) body.append(el('div', { className: 'warn', textContent: '게임에서는 점프 카드가 지급됩니다.' }));
+    else if (stage.passives.filter(p => isSameEffect(p, effect)).length > 1) body.append(el('div', { className: 'warn', textContent: '같은 카드가 중복 배정되었습니다.' }));
+    row.append(el('div', { className: 'slot' + (effect !== stage.saved[slot] ? ' changed' : '') }, art, body));
+  });
+  return row;
+}
+
+function renderStages() {
+  const view = $('stagesView');
+  const wasOpen = [...view.querySelectorAll('details')].map(d => d.open);
+  const scroll = window.scrollY;
+  view.textContent = '';
+  if (!state.stages.length) { view.append(el('div', { className: 'panel empty', textContent: state.fs ? '스테이지 데이터가 없습니다.' : '프로젝트 폴더를 열면 스테이지가 표시됩니다.' })); return; }
+  view.append(el('p', { className: 'note', textContent: '각 층에 입장하면 지급되는 카드 3장입니다. 그림을 누르면 카드 편집으로 이동합니다. 카드를 바꾸면 층을 깰 수 없게 될 수 있으니, 저장 후 Unity에서 Tools → 점프맵 스테이지 검증과 직접 플레이로 확인하세요. Unity의 "점프맵 스테이지 & 발판 배치 툴"이 열려 있었다면 JSON을 다시 불러온 뒤 사용하세요.' }));
+  let detailsIndex = 0;
+  for (const chapter of Chapters) {
+    const stages = state.stages.filter(s => s.isForest === chapter.isForest);
+    if (!stages.length) continue;
+    const section = el('section', { className: 'chapter' }, el('h2', { textContent: chapter.title }), ...stages.filter(s => s.isPlayable).map(stageRow));
+    const extra = stages.filter(s => !s.isPlayable);
+    if (extra.length) {
+      section.append(el('details', { open: !!wasOpen[detailsIndex++] },
+        el('summary', { textContent: `${state.stagesPerChapter + 1}층 이상 데이터 ${extra.length}개 (현재 게임에서는 선택할 수 없음)` }), ...extra.map(stageRow)));
+    }
+    view.append(section);
+  }
+  window.scrollTo(0, scroll);
+}
+
+// ---------- 이벤트 ----------
+$('openBtn').onclick = async () => {
+  if (!window.showDirectoryPicker) { setStatus('이 브라우저는 폴더 접근을 지원하지 않습니다. Chrome 또는 Edge에서 여세요.', 'error'); return; }
+  if (isDirty() && !confirm('저장하지 않은 변경 사항이 사라집니다. 계속할까요?')) return;
+  try {
+    const handle = await window.showDirectoryPicker({ mode: 'readwrite' });
+    await loadProject(makeDirFs(handle));
+  } catch (e) { if (e.name !== 'AbortError') setStatus(e.message, 'error'); }
+};
+$('cardsTab').onclick = () => showView('cards');
+$('stagesTab').onclick = () => showView('stages');
+$('addBtn').onclick = () => insertCard({ raw: {}, isNew: true, cardId: '', effectType: (state.effects.find(e => !e.isUnused) || { name: 'Jump' }).name, maxUses: 1, cooldown: 0.5, names: ['', '', '', ''], descriptions: ['', '', '', ''] });
+$('saveBtn').onclick = save;
+$('search').oninput = () => { state.query = $('search').value; renderList(); };
+$('stageFilter').onchange = () => {
+  state.stageFilter = $('stageFilter').value;
+  const cards = visibleCards();
+  if (cards.length && !cards.includes(state.cards[state.selected])) state.selected = state.cards.indexOf(cards[0]);
+  renderList(); renderDetail();
+};
+window.addEventListener('keydown', e => {
+  if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 's') { e.preventDefault(); if (state.fs) save(); }
+});
+// 그림 파일이 바뀌었을 수 있으므로 창으로 돌아오면 다시 읽는다
+window.addEventListener('focus', () => {
+  if (!state.fs) return;
+  clearIcons();
+  document.querySelectorAll('.thumb').forEach(paintThumb);
+});
+window.onbeforeunload = e => { if (isDirty()) { e.preventDefault(); e.returnValue = ''; } };
+
+window.cardEditor = { state, loadProject, buildJson, buildCsv, parseCsv, validate, save, buildStageJson, setStageCard, changedSlots, findIcon, showView };
+</script>
+</body>
+</html>
